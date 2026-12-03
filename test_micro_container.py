@@ -336,6 +336,39 @@ def test_power_labels_swapped_in_the_layout_are_rejected(tmp_path):
     assert errors[0].endswith("labeled VGND in the layout")
 
 
+def test_power_stripe_labeled_through_the_vertical_stripes(tmp_path):
+    """Magic labels one stripe per net on IHP: an unlabeled stripe is fine where the
+    vertical power stripes tie it to a labeled one."""
+    t = mc.MICRO_CONTAINER_TECH[PDK]
+    stripes = mc.micro_tile_interface(PDK).stripes
+    vpwr, vgnd = stripes["VPWR"], stripes["VGND"]
+    vertical = str(tech_map[PDK].micro_librelane_config["PDN_VERTICAL_LAYER"])
+
+    def keep_first_labels(layout, top):
+        labels = top.shapes(
+            layout.find_layer(*mc.gds_layer(PDK, mc.pin_layer(PDK), "label"))
+        )
+        first = [pya.DBox(*vpwr[0]), pya.DBox(*vgnd[0])]
+        for shape in list(labels.each(pya.Shapes.STexts)):
+            p = pya.DPoint(shape.dtext.x, shape.dtext.y)
+            if shape.text_string in stripes and not any(b.contains(p) for b in first):
+                labels.erase(shape)
+        x = vpwr[0][0] + 1
+        top.shapes(layout.layer(*mc.gds_layer(PDK, vertical))).insert(
+            pya.DBox(x, vpwr[0][1], x + 0.5, vpwr[-1][3])
+        )
+        for stripe in vpwr:
+            c = pya.DPoint(x + 0.25, (stripe[1] + stripe[3]) / 2)
+            top.shapes(layout.layer(*mc.gds_layer(PDK, t.stripe_via))).insert(
+                pya.DBox(c, c).enlarged(0.1)
+            )
+
+    tile_dir = edited_tile(tmp_path, edit_layout=keep_first_labels)
+    errors = mc.check_micro_tile(PDK, tile_dir, mc.FILLER)
+    assert [e.split(" port")[0] for e in errors] == ["VGND"] * (len(vgnd) - 1)
+    assert errors[0].endswith("labeled with no power net in the layout")
+
+
 def test_power_port_without_metal_is_rejected(tmp_path):
     x1, y1, _, y2 = mc.micro_tile_interface(PDK).stripes["VGND"][-1]
 
