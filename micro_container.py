@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import Any, Dict, List, NamedTuple, Sequence, Tuple, cast
+from typing import Any, Dict, List, NamedTuple, Sequence, Set, Tuple, cast
 
 import klayout.db as pya
 import yaml
@@ -1093,6 +1093,57 @@ exit 0
 """
 
 
+def powered_netlist(
+    verilog: str, modules: Set[str], power: Sequence[str], ground: Sequence[str]
+) -> str:
+    """A LibreLane netlist without power ("nl") with the connections of the powered one
+    ("pnl"): VPWR and VGND ports on its modules, the cells' `power` and `ground` pins on
+    VPWR and VGND, and VPWR and VGND on the instances of `modules`."""
+    cell_pins = [(p, "VPWR") for p in power] + [(p, "VGND") for p in ground]
+
+    def instance(m: re.Match) -> str:
+        indent, master, name, empty = m.groups()
+        pins = [(n, n) for n in POWER_NETS] if master in modules else cell_pins
+        connections = ", ".join(f".{pin}({net})" for pin, net in pins)
+        return f"{indent}{master} {name} ({connections}{')' if empty else ', '}"
+
+    verilog = re.sub(
+        r"^(module \S+ \()(.*?\);\n)",
+        r"\1VPWR, VGND,\n    \2 inout VPWR;\n inout VGND;\n",
+        verilog,
+        flags=re.M | re.S,
+    )
+    return re.sub(
+        r"^( +)([A-Za-z_]\w*) (\\\S+ |[^\s(]+) ?\((\))?", instance, verilog, flags=re.M
+    )
+
+
+def powered_netlists(
+    resolved: dict, netlists: Sequence[str], out_dir: str
+) -> List[str]:
+    """Powered copies of `netlists` in out_dir: LVS of the micro tiles and of the
+    container's cells needs their power connections."""
+    texts = {}
+    for netlist in netlists:
+        with open(netlist) as f:
+            texts[netlist] = f.read()
+    modules = {m for t in texts.values() for m in re.findall(r"^module (\S+)", t, re.M)}
+    paths = []
+    for index, (netlist, text) in enumerate(texts.items()):
+        path = os.path.join(out_dir, f"{index}_{os.path.basename(netlist)}")
+        with open(path, "w") as f:
+            f.write(
+                powered_netlist(
+                    text,
+                    modules,
+                    resolved["SCL_POWER_PINS"],
+                    resolved["SCL_GROUND_PINS"],
+                )
+            )
+        paths.append(path)
+    return paths
+
+
 def lvs_container(
     pdk: TechName, container_dir: str, top: str, netlists: Sequence[str], out_dir: str
 ) -> bool:
@@ -1134,6 +1185,8 @@ def lvs_container(
     if "SPICE netlist written" not in magic_log:
         raise MicroTileError(f"{top}: Magic did not finish, see {out_dir}/magic.log")
 
+    if tech_map[pdk].netlist_type == "nl":
+        netlists = powered_netlists(resolved, netlists, out_dir)
     lvs_script = os.path.join(out_dir, "lvs.tcl")
     with open(lvs_script, "w") as f:
         f.write(f"set circuit1 [readnet spice {out_dir}/{top}.spice]\n")

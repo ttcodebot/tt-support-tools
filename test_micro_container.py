@@ -257,6 +257,24 @@ def test_views_with_lef_shapes_outside_the_tile_fail(tmp_path):
     ]
 
 
+def test_powered_netlist_connects_cells_and_micro_tiles():
+    nl = (
+        "module top (clk,\n    y);\n input clk;\n output y;\n\n"
+        " cell_buf_1 _1_ (.A(clk),\n    .X(y));\n"
+        " cell_fill_1 FILLER_0_1 ();\n"
+        " tile proj1 (.clk(clk));\n"
+        "endmodule\n"
+    )
+    assert mc.powered_netlist(nl, {"top", "tile"}, ["VDD"], ["VSS"]) == (
+        "module top (VPWR, VGND,\n    clk,\n    y);\n inout VPWR;\n inout VGND;\n"
+        " input clk;\n output y;\n\n"
+        " cell_buf_1 _1_ (.VDD(VPWR), .VSS(VGND), .A(clk),\n    .X(y));\n"
+        " cell_fill_1 FILLER_0_1 (.VDD(VPWR), .VSS(VGND));\n"
+        " tile proj1 (.VPWR(VPWR), .VGND(VGND), .clk(clk));\n"
+        "endmodule\n"
+    )
+
+
 def test_lef_inside_macro_drops_shapes_outside():
     lef = (
         "MACRO a\n  SIZE 10.000 BY 5.000 ;\n  OBS\n      LAYER met3 ;\n"
