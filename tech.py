@@ -250,6 +250,17 @@ class IHPCmos5lTech(IHPG2Tech):
         "PDN_HPITCH": 30.24,
         "PDN_HOFFSET": 7.56,
     }
+    gds_layers = {
+        "Metal1.drawing": (8, 0),
+        "Metal2.drawing": (10, 0),
+        "Metal3.drawing": (30, 0),
+        "Metal3.pin": (30, 2),
+        # Magic writes labels on Metal3.text, where the IHP layer map puts pin names
+        "Metal3.label": (30, 25),
+        "Via2.drawing": (29, 0),
+        "Via3.drawing": (49, 0),
+        "Metal4.drawing": (50, 0),
+    }
     label_layers = [
         (8, 1),  # Metal1.label
         (8, 25),  # Metal1.text

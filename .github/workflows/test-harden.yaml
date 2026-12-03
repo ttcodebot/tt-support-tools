@@ -96,15 +96,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pdk: [sky130A, gf180mcuD]
+        pdk: [sky130A, gf180mcuD, ihp-sg13cmos5l]
 
     runs-on: ubuntu-24.04
 
     env:
       PDK_ROOT: /home/runner/pdk
-      # The LibreLane tt-gds-action uses for sky130A and gf180mcuD projects (shuttles pick
-      # their own)
-      LIBRELANE_VERSION: '3.0.14'
+      # The LibreLane tt-gds-action uses for the PDK's projects (shuttles pick their own)
+      LIBRELANE_VERSION: ${{ matrix.pdk == 'ihp-sg13cmos5l' && '3.1.0.dev8' || '3.0.14' }}
 
     steps:
       - name: Check out code
