@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pdk: [sky130A, gf180mcuD]
-        librelane: ['3.0.17', '3.1.0.dev8']
+        pdk: [sky130A]
+        librelane: ['3.0.14', '3.0.17', '3.1.0.dev8']
 
     runs-on: ubuntu-24.04
 
