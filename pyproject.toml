@@ -15,6 +15,7 @@ dependencies = [
     "python-frontmatter",
     "PyYAML",
     "requests",
+    "scipy",
     "yowasp-yosys",
     "matplotlib",
     "configupdater",

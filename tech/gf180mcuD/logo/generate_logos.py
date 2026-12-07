@@ -3,16 +3,9 @@ import os
 
 import gdstk
 from cairosvg import svg2png
+from logo_macro import METAL_LAYERS, PRBOUNDARY_LAYER
 from PIL import Image
 
-PRBOUNDARY_LAYER = (0, 0)
-METAL_LAYERS = [
-    (34, 0),  # Metal1
-    (36, 0),  # Metal2
-    (42, 0),  # Metal3
-    (46, 0),  # Metal4
-    (81, 0),  # Metal5
-]
 NOFILL_LAYER = (152, 5)
 
 TR_NOFILL_POLY_XY = [
@@ -85,7 +78,7 @@ class LogoGenerator:
                     y2 = (flipped_y + 1) * self.pixel_size
                     pixels += [gdstk.Polygon([(x1, y1), (x2, y1), (x2, y2), (x1, y2)])]
 
-        for layer in METAL_LAYERS:
+        for layer in METAL_LAYERS.values():
             merged_pixels = gdstk.offset(
                 pixels,
                 0,
