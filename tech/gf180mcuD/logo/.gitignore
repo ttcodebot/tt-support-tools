@@ -4,3 +4,4 @@ gds/tt_logo_corner_*.gds
 gds/*.lyrdb
 lef/tt_logo_corner_*.lef
 verilog/tt_logo_corner_*.v
+build/
