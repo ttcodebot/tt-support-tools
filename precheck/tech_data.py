@@ -299,3 +299,35 @@ boundary_layer = {
     "ihp-sg13cmos5l": "prBoundary.boundary",
     "gf180mcuD": "PR_bndry",
 }
+
+# Conductors for the output tie-off check: diffusion and poly, then each via with the
+# metal above it, from the bottom up
+# fmt: off
+tieoff_layers = {
+    "sky130A": {
+        "diff": ["diff.drawing", "tap.drawing"],
+        "poly": "poly.drawing",
+        "vias": ["licon1.drawing", "mcon.drawing", "via.drawing", "via2.drawing", "via3.drawing", "via4.drawing"],
+        "metals": ["li1.drawing", "met1.drawing", "met2.drawing", "met3.drawing", "met4.drawing", "met5.drawing"],
+    },
+    "ihp-sg13g2": {
+        "diff": ["Activ.drawing"],
+        "poly": "GatPoly.drawing",
+        "vias": ["Cont.drawing", "Via1.drawing", "Via2.drawing", "Via3.drawing", "Via4.drawing", "TopVia1.drawing"],
+        "metals": ["Metal1.drawing", "Metal2.drawing", "Metal3.drawing", "Metal4.drawing", "Metal5.drawing",
+                   "TopMetal1.drawing"],
+    },
+    "ihp-sg13cmos5l": {
+        "diff": ["Activ.drawing"],
+        "poly": "GatPoly.drawing",
+        "vias": ["Cont.drawing", "Via1.drawing", "Via2.drawing", "Via3.drawing", "TopVia1.drawing"],
+        "metals": ["Metal1.drawing", "Metal2.drawing", "Metal3.drawing", "Metal4.drawing", "TopMetal1.drawing"],
+    },
+    "gf180mcuD": {
+        "diff": ["COMP"],
+        "poly": "Poly2",
+        "vias": ["Contact", "Via1", "Via2", "Via3", "Via4"],
+        "metals": ["Metal1", "Metal2", "Metal3", "Metal4", "Metal5"],
+    },
+}
+# fmt: on

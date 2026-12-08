@@ -6,7 +6,8 @@ from pathlib import Path
 
 import klayout.db as pya
 import pytest
-from tech_data import tech_lef
+from output_tieoff import floating_outputs
+from tech_data import tech_lef, tieoff_layers
 
 import precheck
 
@@ -927,6 +928,73 @@ def gds_ihp_drc_fail(tmp_path_factory: pytest.TempPathFactory):
     return str(gds_file)
 
 
+@pytest.fixture(scope="session")
+def gds_lef_output_tieoff(tmp_path_factory: pytest.TempPathFactory):
+    """Creates a GDS with outputs tied to VGND, driven by a transistor, wired to ena,
+    wired to a gate only, left floating, without metal and tied to VAPWR, a LEF with
+    all of them and a LEF with only the first three."""
+    stack = tieoff_layers[PDK_NAME]
+    diff, poly = stack["diff"][0], stack["poly"]
+    via0, metal0, via1, metal1 = (
+        stack["vias"][0],
+        stack["metals"][0],
+        stack["vias"][1],
+        stack["metals"][1],
+    )
+    shapes = [
+        (metal1, (0, 0, 5, 1)),  # VGND, uo_out[0]
+        (diff, (10, 2, 14, 4)),
+        (poly, (11.5, 1, 12.5, 6)),
+        (via0, (10.2, 2.5, 10.7, 3)),  # source/drain -> uo_out[1]
+        (metal0, (10, 2, 11, 8)),
+        (via1, (10.2, 7.2, 10.7, 7.7)),
+        (metal1, (10, 7, 11, 9)),
+        (via0, (11.8, 5.3, 12.2, 5.7)),  # gate -> uo_out[2]
+        (metal0, (11.5, 5, 12.5, 10)),
+        (via1, (11.8, 9.3, 12.2, 9.7)),
+        (metal1, (11.5, 9, 12.5, 11)),
+        (metal1, (20, 0, 25, 1)),  # uo_out[3], ena
+        (metal1, (30, 0, 31, 1)),  # uo_out[4]
+        (metal1, (40, 0, 45, 1)),  # VAPWR, uo_out[6]
+    ]
+    pins = {
+        "VGND": (0, 0, 1, 1),
+        "uo_out[0]": (4, 0, 5, 1),
+        "uo_out[1]": (10, 8, 11, 9),
+        "ena": (24, 0, 25, 1),
+        "uo_out[3]": (20, 0, 21, 1),
+        "uo_out[2]": (11.5, 10, 12.5, 11),
+        "uo_out[4]": (30, 0, 31, 1),
+        "uo_out[5]": (35, 0, 36, 1),
+        "VAPWR": (40, 0, 41, 1),
+        "uo_out[6]": (44, 0, 45, 1),
+    }
+
+    gds_file = tmp_path_factory.mktemp("gds") / "TEST_output_tieoff.gds"
+    layout = pya.Layout()
+    top_cell = layout.create_cell("TEST_output_tieoff")
+    for layer_name, rect in shapes:
+        layer_info = gds_layers[layer_name]
+        layer = layout.layer(layer_info.layer, layer_info.data_type)
+        top_cell.shapes(layer).insert(pya.DBox(*rect))
+    layout.write(str(gds_file))
+
+    def write_lef(path: Path, pin_names: list[str]):
+        lef_layer = metal1.removesuffix(".drawing")
+        with open(path, "w") as f:
+            f.write("VERSION 5.8 ;\nMACRO TEST_output_tieoff\n")
+            for name in pin_names:
+                rect = " ".join(map(str, pins[name]))
+                f.write(f"  PIN {name}\n    PORT\n      LAYER {lef_layer} ;\n")
+                f.write(f"        RECT {rect} ;\n    END\n  END {name}\n")
+            f.write("END TEST_output_tieoff\nEND LIBRARY\n")
+
+    lef_dir = tmp_path_factory.mktemp("lef")
+    write_lef(lef_dir / "all.lef", list(pins))
+    write_lef(lef_dir / "driven.lef", list(pins)[:5])
+    return str(gds_file), str(lef_dir / "all.lef"), str(lef_dir / "driven.lef")
+
+
 # TESTS
 
 
@@ -1488,6 +1556,23 @@ def test_analog_more_ua_entries(gds_lef_analog_pin_example: tuple[str, str]):
             2,
             {"ua[0]": "x", "ua[1]": "x", "ua[2]": "x"},
         )
+
+
+def test_output_tieoff_floating(gds_lef_output_tieoff: tuple[str, str, str]):
+    gds_file, lef_file, _ = gds_lef_output_tieoff
+    assert floating_outputs(gds_file, lef_file, PDK_NAME, gds_layers) == {
+        "uo_out[2]": "no transistor, VGND or VDPWR on its net",
+        "uo_out[4]": "no transistor, VGND or VDPWR on its net",
+        "uo_out[5]": "no metal at the pin",
+        "uo_out[6]": "tied to VAPWR",
+    }
+    with pytest.raises(precheck.PrecheckFailure, match="4 floating digital outputs"):
+        precheck.output_tieoff_check(gds_file, lef_file, PDK_NAME, gds_layers)
+
+
+def test_output_tieoff_driven(gds_lef_output_tieoff: tuple[str, str, str]):
+    gds_file, _, lef_file = gds_lef_output_tieoff
+    precheck.output_tieoff_check(gds_file, lef_file, PDK_NAME, gds_layers)
 
 
 def test_verilog_syntax_ok(verilog_syntax_ok: str):

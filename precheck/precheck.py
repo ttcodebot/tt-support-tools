@@ -14,6 +14,7 @@ import klayout.db as pya
 import klayout.rdb as rdb
 import yaml
 from klayout_tools import parse_lyp_layers
+from output_tieoff import output_tieoff_check
 from pin_check import parse_def, pin_check
 from precheck_failure import PrecheckFailure
 from tech_data import (
@@ -681,6 +682,14 @@ def main():
                 gds_file, tech, is_analog, uses_vapwr, analog_pins, pinout
             ),
             "techs": ["sky130A", "ihp-sg13g2", "ihp-sg13cmos5l", "gf180mcuD"],
+        },
+        {
+            "name": "Output tie-off check",
+            "check": lambda: (
+                output_tieoff_check(gds_file, lef_file, tech, load_layers(tech))
+                if is_analog
+                else None
+            ),
         },
         {
             "name": "Verilog syntax check",
