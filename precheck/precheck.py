@@ -127,6 +127,80 @@ def magic_lef_read(lef: str, toplevel: str):
         raise PrecheckFailure("Magic LEF read failed")
 
 
+OUTPUT_PIN = re.compile(r"(uo_out|uio_out|uio_oe)\[\d+\]")
+INPUT_PIN = re.compile(r"clk|rst_n|ena|(ui_in|uio_in)\[\d+\]")
+LEF_PIN = re.compile(r"^\s*PIN (\S+)", re.MULTILINE)
+
+
+def ext_nets(ext: str):
+    """Reads a flat Magic .ext file. Returns a function that maps a node name to its
+    net, and the nets on a transistor source/drain."""
+    parent: dict[str, str] = {}
+
+    def net(name: str) -> str:
+        while parent.setdefault(name, name) != name:
+            name = parent[name]
+        return name
+
+    sd = []
+    with open(ext) as f:
+        for line in f:
+            kind, *fields = line.split()
+            names = line.split('"')[1::2]
+            if kind == "equiv":
+                parent[net(names[0])] = net(names[1])
+            elif kind == "device":
+                # substrate, gate (or resistor body), then the other terminals
+                terminals = names[2:]
+                if fields[0] in ("mosfet", "msubckt", "asymmetric"):
+                    sd += terminals
+                elif fields[0] in ("resistor", "rsubckt"):
+                    for terminal in terminals[1:]:
+                        parent[net(terminal)] = net(terminals[0])
+    return net, {net(name) for name in sd}
+
+
+def output_tieoff_check(gds: str, lef: str, toplevel: str):
+    """Ensure that every digital output is driven or tied off."""
+    logging.info(f"Extracting {gds} with magic (module={toplevel})")
+    with tempfile.TemporaryDirectory() as outdir:
+        magic = run_magic(
+            "magic_output_tieoff.tcl",
+            f"{PDK_ROOT}/{PDK_NAME}/{tech_lef[PDK_NAME]}",
+            lef,
+            gds,
+            toplevel,
+            outdir,
+        )
+        if magic.returncode != 0:
+            raise PrecheckFailure("Magic extraction failed")
+        net, sd_nets = ext_nets(f"{outdir}/{toplevel}_flat.ext")
+
+    pins = LEF_PIN.findall(open(lef).read())
+    pins_on_net: dict[str, set[str]] = {}
+    for pin in pins:
+        pins_on_net.setdefault(net(pin), set()).add(pin)
+
+    floating = {}
+    for pin in sorted(filter(OUTPUT_PIN.fullmatch, pins)):
+        shared = pins_on_net[net(pin)]
+        if net(pin) in sd_nets or shared & {"VGND", "VDPWR", "VPWR"}:
+            continue
+        if any(map(INPUT_PIN.fullmatch, shared)):
+            continue
+        if "VAPWR" in shared:
+            floating[pin] = "tied to VAPWR"
+        else:
+            floating[pin] = "no transistor, VGND or VDPWR on its net"
+
+    if floating:
+        details = ", ".join(f"{pin}: {reason}" for pin, reason in floating.items())
+        raise PrecheckFailure(
+            f"{len(floating)} floating digital outputs ({details}). "
+            "Connect unused uo_out, uio_out and uio_oe pins to VGND."
+        )
+
+
 def check_drc_report(check: str, report_file: str):
     report = rdb.ReportDatabase("DRC")
     report.load(report_file)
@@ -681,6 +755,15 @@ def main():
                 gds_file, tech, is_analog, uses_vapwr, analog_pins, pinout
             ),
             "techs": ["sky130A", "ihp-sg13g2", "ihp-sg13cmos5l", "gf180mcuD"],
+        },
+        {
+            "name": "Output tie-off check",
+            "check": lambda: (
+                output_tieoff_check(gds_file, lef_file, top_module)
+                if is_analog
+                else None
+            ),
+            "techs": list(tech_lef),
         },
         {
             "name": "Verilog syntax check",

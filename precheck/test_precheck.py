@@ -927,6 +927,73 @@ def gds_ihp_drc_fail(tmp_path_factory: pytest.TempPathFactory):
     return str(gds_file)
 
 
+@pytest.fixture(scope="session")
+def gds_lef_output_tieoff(tmp_path_factory: pytest.TempPathFactory):
+    """Creates, with Magic, a GDS with outputs tied to VGND, driven by a transistor,
+    wired to ena, wired to a gate only, left floating and tied to VAPWR, a LEF with
+    all of them and a LEF with only the first three."""
+    # From a diffusion or poly contact up to metal1
+    strap = {"sky130A": ["li", "mcon", "m1"], "gf180mcuD": ["m1"]}[PDK_NAME]
+    lef_layer = {"sky130A": "met1", "gf180mcuD": "Metal1"}[PDK_NAME]
+    shapes = [
+        ("m1", (0, 0, 5, 1)),  # VGND, uo_out[0]
+        ("ndiff", (10, 2, 14, 4)),
+        ("poly", (11.5, 1, 12.5, 7)),
+        ("ndiffc", (10.2, 2.3, 11, 3.7)),  # source/drain -> uo_out[1]
+        *[(layer, (10, 2, 11, 9)) for layer in strap],
+        ("pc", (11.6, 6, 12.4, 6.8)),  # gate -> uo_out[2]
+        *[(layer, (11.5, 6, 12.5, 11)) for layer in strap],
+        ("m1", (20, 0, 25, 1)),  # uo_out[3], ena
+        ("m1", (30, 0, 31, 1)),  # uo_out[4]
+        ("m1", (40, 0, 45, 1)),  # VAPWR, uo_out[6]
+    ]
+    pins = {
+        "VGND": (0, 0, 1, 1),
+        "uo_out[0]": (4, 0, 5, 1),
+        "uo_out[1]": (10, 8, 11, 9),
+        "ena": (24, 0, 25, 1),
+        "uo_out[3]": (20, 0, 21, 1),
+        "uo_out[2]": (11.5, 10, 12.5, 11),
+        "uo_out[4]": (30, 0, 31, 1),
+        "VAPWR": (40, 0, 41, 1),
+        "uo_out[6]": (44, 0, 45, 1),
+    }
+
+    tcl_file = tmp_path_factory.mktemp("tcl") / "TEST_output_tieoff.tcl"
+    gds_file = tmp_path_factory.mktemp("gds") / "TEST_output_tieoff.gds"
+    with open(tcl_file, "w") as f:
+        f.write("load TEST_output_tieoff\n")
+        for layer, (x1, y1, x2, y2) in shapes:
+            f.write(f"box {x1}um {y1}um {x2}um {y2}um\npaint {layer}\n")
+        f.write(f"gds write {gds_file}\n")
+    magic = subprocess.run(
+        [
+            "magic",
+            "-noconsole",
+            "-dnull",
+            "-rcfile",
+            f"{PDK_ROOT}/{PDK_NAME}/libs.tech/magic/{PDK_NAME}.magicrc",
+            str(tcl_file),
+        ],
+        stdin=subprocess.DEVNULL,
+    )
+    assert magic.returncode == 0
+
+    def write_lef(path: Path, pin_names: list[str]):
+        with open(path, "w") as f:
+            f.write("VERSION 5.8 ;\nMACRO TEST_output_tieoff\n  SIZE 50 BY 20 ;\n")
+            for name in pin_names:
+                rect = " ".join(map(str, pins[name]))
+                f.write(f"  PIN {name}\n    PORT\n      LAYER {lef_layer} ;\n")
+                f.write(f"        RECT {rect} ;\n    END\n  END {name}\n")
+            f.write("END TEST_output_tieoff\nEND LIBRARY\n")
+
+    lef_dir = tmp_path_factory.mktemp("lef")
+    write_lef(lef_dir / "all.lef", list(pins))
+    write_lef(lef_dir / "driven.lef", list(pins)[:5])
+    return str(gds_file), str(lef_dir / "all.lef"), str(lef_dir / "driven.lef")
+
+
 # TESTS
 
 
@@ -1488,6 +1555,27 @@ def test_analog_more_ua_entries(gds_lef_analog_pin_example: tuple[str, str]):
             2,
             {"ua[0]": "x", "ua[1]": "x", "ua[2]": "x"},
         )
+
+
+@magic_lef_read_only
+def test_output_tieoff_floating(gds_lef_output_tieoff: tuple[str, str, str]):
+    gds_file, lef_file, _ = gds_lef_output_tieoff
+    with pytest.raises(
+        precheck.PrecheckFailure,
+        match=re.escape(
+            "3 floating digital outputs ("
+            "uo_out[2]: no transistor, VGND or VDPWR on its net, "
+            "uo_out[4]: no transistor, VGND or VDPWR on its net, "
+            "uo_out[6]: tied to VAPWR)"
+        ),
+    ):
+        precheck.output_tieoff_check(gds_file, lef_file, "TEST_output_tieoff")
+
+
+@magic_lef_read_only
+def test_output_tieoff_driven(gds_lef_output_tieoff: tuple[str, str, str]):
+    gds_file, _, lef_file = gds_lef_output_tieoff
+    precheck.output_tieoff_check(gds_file, lef_file, "TEST_output_tieoff")
 
 
 def test_verilog_syntax_ok(verilog_syntax_ok: str):
